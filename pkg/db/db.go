@@ -4,22 +4,23 @@ import (
 	"context"
 )
 
-type idb interface {
+type idb[ROW IRow, ROWS IRows, RESULT Result] interface {
 	Rebind(query string) string
 	Select(ctx context.Context, dest interface{}, query string, args ...interface{}) error
 	Get(ctx context.Context, dest interface{}, query string, args ...interface{}) error
-	Query(ctx context.Context, query string, args ...interface{}) (IRows, error)
-	QueryRow(ctx context.Context, query string, args ...interface{}) IRow
-	Exec(ctx context.Context, query string, args ...interface{}) (Result, error)
+
+	Query(ctx context.Context, query string, args ...interface{}) (ROWS, error)
+	QueryRow(ctx context.Context, query string, args ...interface{}) ROW
+	Exec(ctx context.Context, query string, args ...interface{}) (RESULT, error)
 }
 
-type IDatabase interface {
-	idb
-	Transactional(ctx context.Context, f func(ctx context.Context, tx ITx) error) error
+type IDatabase[ROW IRow, ROWS IRows, RESULT Result, TX ITx[ROW, ROWS, RESULT]] interface {
+	idb[ROW, ROWS, RESULT]
+	Transactional(ctx context.Context, f func(ctx context.Context, tx TX) error) error
 }
 
-type ITx interface {
-	idb
+type ITx[ROW IRow, ROWS IRows, RESULT Result] interface {
+	idb[ROW, ROWS, RESULT]
 	Rollback() error
 }
 

@@ -8,37 +8,39 @@ import (
 )
 
 type StateMachineFactory[
-STATE any,
-OBJECT any,
-STATE_NAME ~string,
-OBJECT_KEY any,
+	STATE any,
+	OBJECT any,
+	STATE_NAME ~string,
+	OBJECT_KEY any,
+	ROW db.IRow, ROWS db.IRows, RESULT db.Result, TX db.ITx[ROW, ROWS, RESULT],
 ] struct {
-	db            db.IDatabase
+	db            db.IDatabase[ROW, ROWS, RESULT, TX]
 	stateRegistry IStateRegistry[STATE_NAME, STATE]
 	getStateName  func(OBJECT) STATE_NAME
 	setStateName  func(OBJECT, STATE_NAME)
-	saveState     func(context.Context, OBJECT, db.ITx) error
-	getState      func(context.Context, db.ITx, OBJECT_KEY) (OBJECT, error)
-	initState     func(context.Context, db.ITx) (OBJECT, error)
-	options       []Option[STATE, OBJECT, STATE_NAME, OBJECT_KEY]
+	saveState     func(context.Context, OBJECT, TX) error
+	getState      func(context.Context, TX, OBJECT_KEY) (OBJECT, error)
+	initState     func(context.Context, TX) (OBJECT, error)
+	options       []Option[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX]
 }
 
 func NewStateMachineFactory[
-STATE any,
-OBJECT any,
-STATE_NAME ~string,
-OBJECT_KEY any,
+	STATE any,
+	OBJECT any,
+	STATE_NAME ~string,
+	OBJECT_KEY any,
+	ROW db.IRow, ROWS db.IRows, RESULT db.Result, TX db.ITx[ROW, ROWS, RESULT],
 ](
-	db db.IDatabase,
+	db db.IDatabase[ROW, ROWS, RESULT, TX],
 	stateRegistry IStateRegistry[STATE_NAME, STATE],
 	getStateName func(OBJECT) STATE_NAME,
 	setStateName func(OBJECT, STATE_NAME),
-	saveState func(context.Context, OBJECT, db.ITx) error,
-	getState func(context.Context, db.ITx, OBJECT_KEY) (OBJECT, error),
-	initState func(context.Context, db.ITx) (OBJECT, error),
-	options ...Option[STATE, OBJECT, STATE_NAME, OBJECT_KEY],
-) *StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY] {
-	return &StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY]{
+	saveState func(context.Context, OBJECT, TX) error,
+	getState func(context.Context, TX, OBJECT_KEY) (OBJECT, error),
+	initState func(context.Context, TX) (OBJECT, error),
+	options ...Option[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX],
+) *StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX] {
+	return &StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX]{
 		db:            db,
 		stateRegistry: stateRegistry,
 		getStateName:  getStateName,
@@ -50,16 +52,16 @@ OBJECT_KEY any,
 	}
 }
 
-func (r *StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY]) Init(
+func (r *StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX]) Init(
 	ctx context.Context,
-	tx db.ITx,
-) (*StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY], error) {
+	tx TX,
+) (*StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX], error) {
 	var (
 		err error
 		obj OBJECT
 	)
 
-	err = r.tx(ctx, tx, func(ctx context.Context, tx db.ITx) error {
+	err = r.tx(ctx, tx, func(ctx context.Context, tx TX) error {
 		obj, err = r.initState(ctx, tx)
 		if err != nil {
 
@@ -82,11 +84,11 @@ func (r *StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY]) Init(
 	return res, nil
 }
 
-func (r *StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY]) Get(
+func (r *StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX]) Get(
 	ctx context.Context,
 	object OBJECT,
-) (*StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY], error) {
-	m, err := newStateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY](
+) (*StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX], error) {
+	m, err := newStateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX](
 		ctx,
 		r.db,
 		object,
@@ -105,16 +107,16 @@ func (r *StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY]) Get(
 	return m, nil
 }
 
-func (r *StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY]) Load(
+func (r *StateMachineFactory[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX]) Load(
 	ctx context.Context,
 	id OBJECT_KEY,
-	tx db.ITx,
-) (*StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY], error) {
+	tx TX,
+) (*StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX], error) {
 	var (
 		object OBJECT
 		err    error
 	)
-	fn := func(ctx context.Context, tx db.ITx) error {
+	fn := func(ctx context.Context, tx TX) error {
 		object, err = r.getState(ctx, tx, id)
 		if err != nil {
 
@@ -154,18 +156,19 @@ type IStateRegistry[STATE_NAME ~string, STATE any] interface {
 }
 
 type StateMachine[
-STATE any,  //interface
-OBJECT any, //main object
-STATE_NAME ~string,
-OBJECT_KEY any,
+	STATE any, //interface
+	OBJECT any, //main object
+	STATE_NAME ~string,
+	OBJECT_KEY any,
+	ROW db.IRow, ROWS db.IRows, RESULT db.Result, TX db.ITx[ROW, ROWS, RESULT],
 ] struct {
-	db            db.IDatabase
+	db            db.IDatabase[ROW, ROWS, RESULT, TX]
 	object        OBJECT
 	stateRegistry IStateRegistry[STATE_NAME, STATE]
 	getStateName  func(OBJECT) STATE_NAME
 	setStateName  func(OBJECT, STATE_NAME)
-	saveState     func(context.Context, OBJECT, db.ITx) error
-	getState      func(context.Context, db.ITx, OBJECT_KEY) (OBJECT, error)
+	saveState     func(context.Context, OBJECT, TX) error
+	getState      func(context.Context, TX, OBJECT_KEY) (OBJECT, error)
 	currentState  STATE
 
 	afterReachStateFn ExecuterFunc[
@@ -173,58 +176,65 @@ OBJECT_KEY any,
 		OBJECT,
 		STATE_NAME,
 		OBJECT_KEY,
+		ROW, ROWS, RESULT, TX,
 	]
 }
 
 func WithAfterReachStateFn[
-STATE any,
-OBJECT any,
-STATE_NAME ~string,
-OBJECT_KEY any,
+	STATE any,
+	OBJECT any,
+	STATE_NAME ~string,
+	OBJECT_KEY any,
+	ROW db.IRow, ROWS db.IRows, RESULT db.Result, TX db.ITx[ROW, ROWS, RESULT],
 ](fn ExecuterFunc[
 	STATE,
 	OBJECT,
 	STATE_NAME,
 	OBJECT_KEY,
+	ROW, ROWS, RESULT, TX,
 ]) Option[
 	STATE,
 	OBJECT,
 	STATE_NAME,
 	OBJECT_KEY,
+	ROW, ROWS, RESULT, TX,
 ] {
-	return func(machine *StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY]) {
+	return func(machine *StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX]) {
 		machine.afterReachStateFn = fn
 	}
 }
 
 type Option[
-STATE any,
-OBJECT any,
-STATE_NAME ~string,
-OBJECT_KEY any,
-] func(machine *StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY])
+	STATE any,
+	OBJECT any,
+	STATE_NAME ~string,
+	OBJECT_KEY any,
+	ROW db.IRow, ROWS db.IRows, RESULT db.Result, TX db.ITx[ROW, ROWS, RESULT],
+] func(machine *StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX])
 
 func newStateMachine[
-STATE any,
-OBJECT any,
-STATE_NAME ~string,
-OBJECT_KEY any,
+	STATE any,
+	OBJECT any,
+	STATE_NAME ~string,
+	OBJECT_KEY any,
+	ROW db.IRow, ROWS db.IRows, RESULT db.Result, TX db.ITx[ROW, ROWS, RESULT],
 ](
 	ctx context.Context,
-	db db.IDatabase,
+	db db.IDatabase[ROW, ROWS, RESULT, TX],
 	object OBJECT,
 	stateRegistry IStateRegistry[STATE_NAME, STATE],
 	getStateName func(OBJECT) STATE_NAME,
 	setStateName func(OBJECT, STATE_NAME),
-	saveState func(context.Context, OBJECT, db.ITx) error,
-	getState func(context.Context, db.ITx, OBJECT_KEY) (OBJECT, error),
+	saveState func(context.Context, OBJECT, TX) error,
+	getState func(context.Context, TX, OBJECT_KEY) (OBJECT, error),
 	options ...Option[
-	STATE,
-	OBJECT,
-	STATE_NAME,
-	OBJECT_KEY,
-],
-) (*StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY], error) {
+		STATE,
+		OBJECT,
+		STATE_NAME,
+		OBJECT_KEY,
+		ROW, ROWS, RESULT, TX,
+	],
+) (*StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX], error) {
 	currentStateName := getStateName(object)
 
 	currentState, err := stateRegistry.Get(currentStateName)
@@ -233,7 +243,7 @@ OBJECT_KEY any,
 		return nil, errors.Wrap(err, "getting current state")
 	}
 
-	stateMachine := &StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY]{
+	stateMachine := &StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX]{
 		db:            db,
 		object:        object,
 		stateRegistry: stateRegistry,
@@ -252,16 +262,17 @@ OBJECT_KEY any,
 }
 
 type ExecuterFunc[
-STATE any,
-OBJECT any,
-STATE_NAME ~string,
-OBJECT_KEY any,
+	STATE any,
+	OBJECT any,
+	STATE_NAME ~string,
+	OBJECT_KEY any,
+	ROW db.IRow, ROWS db.IRows, RESULT db.Result, TX db.ITx[ROW, ROWS, RESULT],
 ] func(
 	ctx context.Context,
-	tx db.ITx,
+	tx TX,
 	state STATE,
 	object OBJECT,
-	machine *StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY],
+	machine *StateMachine[STATE, OBJECT, STATE_NAME, OBJECT_KEY, ROW, ROWS, RESULT, TX],
 ) error
 
 func (r *StateMachine[
@@ -269,15 +280,17 @@ func (r *StateMachine[
 	OBJECT,
 	STATE_NAME,
 	OBJECT_KEY,
+	ROW, ROWS, RESULT, TX,
 ]) Execute(
 	ctx context.Context,
-	tx db.ITx,
+	tx TX,
 	f ExecuterFunc[
-	STATE,
-	OBJECT,
-	STATE_NAME,
-	OBJECT_KEY,
-],
+		STATE,
+		OBJECT,
+		STATE_NAME,
+		OBJECT_KEY,
+		ROW, ROWS, RESULT, TX,
+	],
 ) error {
 	state, err := r.stateRegistry.Get(r.getStateName(r.object))
 	if err != nil {
@@ -286,7 +299,7 @@ func (r *StateMachine[
 	}
 	r.currentState = state
 
-	fn := func(ctx context.Context, tx db.ITx) error {
+	fn := func(ctx context.Context, tx TX) error {
 		err = f(ctx, tx, r.currentState, r.object, r)
 		if err != nil {
 
@@ -310,16 +323,17 @@ func (r *StateMachine[
 	OBJECT,
 	STATE_NAME,
 	OBJECT_KEY,
+	ROW, ROWS, RESULT, TX,
 ]) Move(
 	ctx context.Context,
-	tx db.ITx,
+	tx TX,
 	stateName STATE_NAME,
 ) error {
 	if r.getStateName(r.object) == stateName {
 		return nil
 	}
 
-	fn := func(ctx context.Context, tx db.ITx) error {
+	fn := func(ctx context.Context, tx TX) error {
 		state, err := r.stateRegistry.Get(stateName)
 		if err != nil {
 
@@ -360,11 +374,12 @@ func (r *StateMachine[
 	OBJECT,
 	STATE_NAME,
 	OBJECT_KEY,
+	ROW, ROWS, RESULT, TX,
 ]) Save(
 	ctx context.Context,
-	tx db.ITx,
+	tx TX,
 ) error {
-	fn := func(ctx context.Context, tx db.ITx) error {
+	fn := func(ctx context.Context, tx TX) error {
 		err := r.saveState(ctx, r.object, tx)
 		if err != nil {
 
@@ -382,7 +397,8 @@ func (r *StateMachine[
 	OBJECT,
 	STATE_NAME,
 	OBJECT_KEY,
-]) tx(ctx context.Context, tx db.ITx, fn func(ctx context.Context, tx db.ITx) error) error {
+	ROW, ROWS, RESULT, TX,
+]) tx(ctx context.Context, tx TX, fn func(ctx context.Context, tx TX) error) error {
 	return trans(ctx, tx, fn, r.db)
 }
 
@@ -391,17 +407,20 @@ func (r *StateMachineFactory[
 	OBJECT,
 	STATE_NAME,
 	OBJECT_KEY,
-]) tx(ctx context.Context, tx db.ITx, fn func(ctx context.Context, tx db.ITx) error) error {
+	ROW, ROWS, RESULT, TX,
+]) tx(ctx context.Context, tx TX, fn func(ctx context.Context, tx TX) error) error {
 	return trans(ctx, tx, fn, r.db)
 }
 
-func trans(
+func trans[ROW db.IRow, ROWS db.IRows, RESULT db.Result, TX db.ITx[ROW, ROWS, RESULT]](
 	ctx context.Context,
-	tx db.ITx,
-	fn func(ctx context.Context, tx db.ITx) error,
-	db db.IDatabase,
+	tx TX,
+	fn func(ctx context.Context, tx TX) error,
+	db db.IDatabase[ROW, ROWS, RESULT, TX],
 ) error {
-	if tx == nil {
+	var chtx interface{} = tx
+
+	if chtx == nil {
 		err := db.Transactional(ctx, fn)
 		if err != nil {
 			return errors.Wrap(err, "db.Transactional")
