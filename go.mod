@@ -1,4 +1,4 @@
-module github.com/dzamyatin/process-manager
+module github.com/dzamyatin/state-machine
 
 go 1.25.0
 

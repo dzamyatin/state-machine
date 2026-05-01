@@ -3,7 +3,7 @@ package statemachine
 import (
 	"context"
 
-	"github.com/dzamyatin/process-manager/pkg/db"
+	"github.com/dzamyatin/state-machine/pkg/db"
 	"github.com/go-faster/errors"
 )
 
